@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="it" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OBD-II Live Dashboard</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tipografia Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    // Configurazione Tailwind CSS in modalità scura con font dedicati alla telemetria
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Sfondo automobilistico scuro ad alto contrasto con bagliori ambientali discreti */
+    body {
+      background:
+        radial-gradient(circle at 16% 12%, rgba(14, 165, 233, 0.15), transparent 36%),
+        radial-gradient(circle at 84% 14%, rgba(244, 63, 94, 0.13), transparent 34%),
+        radial-gradient(circle at 50% 92%, rgba(16, 185, 129, 0.08), transparent 46%),
+        #05080f;
+    }
+
+    /* Superficie pannelli stile cruscotto digitale */
+    .dash-card {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.9) 0%, rgba(8, 12, 21, 0.96) 100%);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 22px 50px -24px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(14px);
+    }
+
+    /* Transizioni fluide per archi SVG e lancette */
+    .gauge-arc {
+      transition: stroke-dashoffset 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .gauge-needle {
+      transform-origin: 150px 150px;
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Bagliore indicatore marcia */
+    .gear-glow {
+      box-shadow:
+        0 0 30px rgba(34, 211, 238, 0.18),
+        inset 0 0 24px rgba(34, 211, 238, 0.09);
+    }
+
+    /* Effetto avviso zona rossa giri motore */
+    .redline-pulse {
+      animation: redlineFlash 0.35s ease-in-out infinite alternate;
+    }
+
+    @keyframes redlineFlash {
+      from { filter: drop-shadow(0 0 6px rgba(244, 63, 94, 0.65)); }
+      to { filter: drop-shadow(0 0 18px rgba(244, 63, 94, 1)); }
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-100 antialiased selection:bg-cyan-500/30">
+
+  <!-- Contenitore Principale -->
+  <div class="mx-auto w-full max-w-7xl px-3 py-4 sm:px-6 sm:py-6">
+
+    <!-- Intestazione & Controlli Connessione / Demo -->
+    <header class="dash-card mb-5 flex flex-col gap-4 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <div class="flex items-center gap-3.5">
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 shadow-lg shadow-cyan-500/25">
+          <svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l3.5-3.5M12 20a8 8 0 100-16 8 8 0 000 16z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold tracking-tight text-white sm:text-xl">OBD-II Live Dashboard</h1>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            <span id="statusBadge" class="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/80 px-2.5 py-0.5 text-xs font-semibold text-slate-300">
+              <span id="statusDot" class="h-2 w-2 rounded-full bg-slate-400"></span>
+              <span id="statusText">Disconnesso</span>
+            </span>
+            <span id="deviceInfo" class="font-mono text-xs text-slate-400">Qualsiasi dispositivo BLE</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btnDemo" type="button"
+          class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/20 active:scale-[0.98] sm:flex-none">
+          <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M6.3 2.84A1.5 1.5 0 004 4.11v11.78a1.5 1.5 0 002.3 1.27l9.344-5.891a1.5 1.5 0 000-2.538L6.3 2.841z" />
+          </svg>
+          <span id="btnDemoText">Avvia Demo</span>
+        </button>
+
+        <button id="btnConnect" type="button"
+          class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition hover:from-cyan-400 hover:to-blue-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none">
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6.5 6.5l11 11L12 22V2l5.5 4.5-11 11" />
+          </svg>
+          <span>Connetti OBD BLE</span>
+        </button>
+
+        <button id="btnDisconnect" type="button" disabled
+          class="inline-flex items-center justify-center rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-sm font-semibold text-rose-300 transition hover:bg-rose-500/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35">
+          Disconnetti
+        </button>
+      </div>
+    </header>
+
+    <!-- Box Messaggi di Stato / Avviso -->
+    <div id="messageBox" class="mb-5 hidden rounded-xl border px-4 py-3 text-sm font-medium"></div>
+
+    <!-- Griglia Principale: RPM + Marcia Inserita + Velocità -->
+    <main class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+
+      <!-- Quadrante Circolare RPM (0 - 8000 giri/min con zona rossa 6500+) -->
+      <section class="dash-card flex flex-col items-center justify-center rounded-3xl p-4 sm:p-6 lg:col-span-5">
+        <div class="mb-1 flex w-full items-center justify-between px-1">
+          <span class="text-xs font-bold uppercase tracking-widest text-slate-400">Contagiri Motore</span>
+          <span class="rounded-md bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-400">REDLINE 6500+</span>
+        </div>
+
+        <div class="relative w-full max-w-[320px]">
+          <svg viewBox="0 0 300 300" class="h-auto w-full overflow-visible" role="img" aria-label="Quadrante RPM">
+            <defs>
+              <linearGradient id="rpmGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#06b6d4" />
+                <stop offset="65%" stop-color="#3b82f6" />
+                <stop offset="82%" stop-color="#f59e0b" />
+                <stop offset="100%" stop-color="#f43f5e" />
+              </linearGradient>
+            </defs>
+
+            <!-- Traccia di sfondo (arco 270°) -->
+            <path d="M 65.15 234.85 A 120 120 0 1 1 234.85 234.85"
+                  fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="18" stroke-linecap="round" />
+
+            <!-- Evidenziazione zona rossa -->
+            <path d="M 251.5 84.5 A 120 120 0 0 1 234.85 234.85"
+                  fill="none" stroke="rgba(244,63,94,0.38)" stroke-width="18" stroke-linecap="round" />
+
+            <!-- Arco attivo RPM -->
+            <path id="rpmArc" class="gauge-arc"
+                  d="M 65.15 234.85 A 120 120 0 1 1 234.85 234.85"
+                  fill="none" stroke="url(#rpmGrad)" stroke-width="18" stroke-linecap="round"
+                  stroke-dasharray="565.5" stroke-dashoffset="565.5" />
+
+            <!-- Tacche generate dinamicamente -->
+            <g id="rpmTicks"></g>
+
+            <!-- Lancetta RPM -->
+            <g id="rpmNeedle" class="gauge-needle" style="transform: rotate(-135deg);">
+              <line x1="150" y1="150" x2="150" y2="54" stroke="#f8fafc" stroke-width="4" stroke-linecap="round" />
+              <line x1="150" y1="150" x2="150" y2="174" stroke="#f43f5e" stroke-width="4" stroke-linecap="round" />
+              <circle cx="150" cy="150" r="10" fill="#0f172a" stroke="#38bdf8" stroke-width="3" />
+            </g>
+          </svg>
+
+          <!-- Lettura numerica centrale -->
+          <div class="pointer-events-none absolute inset-x-0 bottom-7 flex flex-col items-center text-center">
+            <span id="rpmValue" class="font-mono text-4xl font-extrabold tracking-tight text-white sm:text-5xl">0</span>
+            <span class="mt-0.5 text-xs font-bold uppercase tracking-widest text-slate-400">GIRI / MIN (RPM)</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card Centrale: Marcia Inserita (N, 1-6) -->
+      <section class="dash-card flex flex-col items-center justify-center rounded-3xl p-5 lg:col-span-2">
+        <span class="text-xs font-bold uppercase tracking-widest text-slate-400">Marcia Inserita</span>
+        <div id="gearBox" class="gear-glow my-4 flex h-28 w-28 items-center justify-center rounded-3xl border-2 border-cyan-400/50 bg-slate-950/95 transition-colors duration-200 sm:h-36 sm:w-36 lg:h-32 lg:w-32 xl:h-36 xl:w-36">
+          <span id="gearValue" class="font-mono text-7xl font-extrabold leading-none text-cyan-300 sm:text-8xl">N</span>
+        </div>
+        <div class="text-center">
+          <p id="gearHint" class="font-mono text-xs font-semibold text-slate-300">Folle / Minimo</p>
+          <p class="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-500">Scale N · 1–6</p>
+        </div>
+      </section>
+
+      <!-- Quadrante Circolare Velocità (0 - 240 km/h) -->
+      <section class="dash-card flex flex-col items-center justify-center rounded-3xl p-4 sm:p-6 lg:col-span-5">
+        <div class="mb-1 flex w-full items-center justify-between px-1">
+          <span class="text-xs font-bold uppercase tracking-widest text-slate-400">Tachimetro Digitale</span>
+          <span class="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-400">MAX 240 KM/H</span>
+        </div>
+
+        <div class="relative w-full max-w-[320px]">
+          <svg viewBox="0 0 300 300" class="h-auto w-full overflow-visible" role="img" aria-label="Quadrante Velocità">
+            <defs>
+              <linearGradient id="spdGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#10b981" />
+                <stop offset="55%" stop-color="#06b6d4" />
+                <stop offset="100%" stop-color="#6366f1" />
+              </linearGradient>
+            </defs>
+
+            <!-- Traccia di sfondo (arco 270°) -->
+            <path d="M 65.15 234.85 A 120 120 0 1 1 234.85 234.85"
+                  fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="18" stroke-linecap="round" />
+
+            <!-- Arco attivo Velocità -->
+            <path id="spdArc" class="gauge-arc"
+                  d="M 65.15 234.85 A 120 120 0 1 1 234.85 234.85"
+                  fill="none" stroke="url(#spdGrad)" stroke-width="18" stroke-linecap="round"
+                  stroke-dasharray="565.5" stroke-dashoffset="565.5" />
+
+            <!-- Tacche generate dinamicamente -->
+            <g id="spdTicks"></g>
+
+            <!-- Lancetta Velocità -->
+            <g id="spdNeedle" class="gauge-needle" style="transform: rotate(-135deg);">
+              <line x1="150" y1="150" x2="150" y2="54" stroke="#f8fafc" stroke-width="4" stroke-linecap="round" />
+              <line x1="150" y1="150" x2="150" y2="174" stroke="#10b981" stroke-width="4" stroke-linecap="round" />
+              <circle cx="150" cy="150" r="10" fill="#0f172a" stroke="#10b981" stroke-width="3" />
+            </g>
+          </svg>
+
+          <!-- Lettura numerica centrale -->
+          <div class="pointer-events-none absolute inset-x-0 bottom-7 flex flex-col items-center text-center">
+            <span id="spdValue" class="font-mono text-4xl font-extrabold tracking-tight text-white sm:text-5xl">0</span>
+            <span class="mt-0.5 text-xs font-bold uppercase tracking-widest text-slate-400">KM / H</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Griglia Indicatori Secondari (6 Card Richieste) -->
+    <section class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+
+      <!-- Card 1: Consumo istantaneo (L/100 km) -->
+      <article class="dash-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Consumo Istantaneo</p>
+            <p class="font-mono text-[10px] text-slate-500">PID 0110 (MAF)</p>
+          </div>
+          <span class="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-400">L/100 km</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span id="fuelValue" class="font-mono text-3xl font-extrabold text-white sm:text-4xl">--</span>
+          <span class="text-xs font-semibold text-slate-400">L/100 km</span>
+        </div>
+        <div class="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div id="fuelBar" class="h-full w-0 rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-300"></div>
+        </div>
+      </article>
+
+      <!-- Card 2: Velocità media (km/h) -->
+      <article class="dash-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Velocità Media</p>
+            <p id="avgSamplesLabel" class="font-mono text-[10px] text-slate-500">0 campioni</p>
+          </div>
+          <span class="rounded-md bg-cyan-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-400">MEDIA</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span id="avgSpeedValue" class="font-mono text-3xl font-extrabold text-white sm:text-4xl">--</span>
+          <span class="text-xs font-semibold text-slate-400">km/h</span>
+        </div>
+        <div class="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div id="avgSpeedBar" class="h-full w-0 rounded-full bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-500 transition-all duration-300"></div>
+        </div>
+      </article>
+
+      <!-- Card 3: Velocità massima (km/h) -->
+      <article class="dash-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Velocità Massima</p>
+            <p class="font-mono text-[10px] text-slate-500">PICCO SESSIONE</p>
+          </div>
+          <span class="rounded-md bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-400">MAX</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span id="maxSpeedValue" class="font-mono text-3xl font-extrabold text-white sm:text-4xl">--</span>
+          <span class="text-xs font-semibold text-slate-400">km/h</span>
+        </div>
+        <div class="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div id="maxSpeedBar" class="h-full w-0 rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 transition-all duration-300"></div>
+        </div>
+      </article>
+
+      <!-- Card 4: Livello (%) al posto della temperatura olio -->
+      <article class="dash-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Livello</p>
+            <p class="font-mono text-[10px] text-slate-500">PID 012F (SERBATOIO)</p>
+          </div>
+          <span id="levelBadge" class="rounded-md bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-300">%</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span id="levelValue" class="font-mono text-3xl font-extrabold text-white sm:text-4xl">--</span>
+          <span class="text-xs font-semibold text-slate-400">%</span>
+        </div>
+        <div class="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div id="levelBar" class="h-full w-0 rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 transition-all duration-300"></div>
+        </div>
+      </article>
+
+      <!-- Card 5: Temperatura liquido refrigerante (°C) -->
+      <article class="dash-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Temperatura Liquido Refrigerante</p>
+            <p class="font-mono text-[10px] text-slate-500">PID 0105</p>
+          </div>
+          <span id="coolantBadge" class="rounded-md bg-slate-700/60 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-300">--</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span id="coolantValue" class="font-mono text-3xl font-extrabold text-white sm:text-4xl">--</span>
+          <span class="text-xs font-semibold text-slate-400">°C</span>
+        </div>
+        <div class="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div id="coolantBar" class="h-full w-0 rounded-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-rose-500 transition-all duration-300"></div>
+        </div>
+      </article>
+
+      <!-- Card 6: Carico motore (%) -->
+      <article class="dash-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Carico Motore</p>
+            <p class="font-mono text-[10px] text-slate-500">PID 0104</p>
+          </div>
+          <span class="rounded-md bg-violet-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-violet-300">%</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span id="loadValue" class="font-mono text-3xl font-extrabold text-white sm:text-4xl">--</span>
+          <span class="text-xs font-semibold text-slate-400">%</span>
+        </div>
+        <div class="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div id="loadBar" class="h-full w-0 rounded-full bg-gradient-to-r from-blue-500 via-violet-500 to-fuchsia-500 transition-all duration-300"></div>
+        </div>
+      </article>
+
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // PARAMETRI OBD-II BLE (QUALSIASI DISPOSITIVO BLE)
+    // =========================================================================
+    const SERVICE_UUID = "0000fff0-0000-1000-8000-00805f9b34fb";
+    const WRITE_UUID   = "0000fff2-0000-1000-8000-00805f9b34fb";
+    const NOTIFY_UUID  = "0000fff1-0000-1000-8000-00805f9b34fb";
+
+    const MAX_RPM     = 8000;
+    const MAX_SPEED   = 240;
+    const ARC_LENGTH  = 565.5;
+
+    // =========================================================================
+    // STATO APPLICAZIONE E TELEMETRIA
+    // =========================================================================
+    let bleDevice = null;
+    let writeChar = null;
+    let notifyChar = null;
+    let isConnected = false;
+    let isPolling = false;
+    let rxBuffer = "";
+
+    let demoInterval = null;
+    let demoTime = 0;
+
+    let latestRpm = 0;
+    let latestSpeed = 0;
+    let speedSum = 0;
+    let speedSamples = 0;
+    let maxSpeedReached = null;
+
+    // =========================================================================
+    // RIFERIMENTI ELEMENTI DOM
+    // =========================================================================
+    const statusBadge = document.getElementById("statusBadge");
+    const statusDot   = document.getElementById("statusDot");
+    const statusText  = document.getElementById("statusText");
+    const deviceInfo  = document.getElementById("deviceInfo");
+    const messageBox  = document.getElementById("messageBox");
+
+    const btnDemo       = document.getElementById("btnDemo");
+    const btnDemoText   = document.getElementById("btnDemoText");
+    const btnConnect    = document.getElementById("btnConnect");
+    const btnDisconnect = document.getElementById("btnDisconnect");
+
+    const rpmArc    = document.getElementById("rpmArc");
+    const rpmNeedle = document.getElementById("rpmNeedle");
+    const rpmValue  = document.getElementById("rpmValue");
+    const spdArc    = document.getElementById("spdArc");
+    const spdNeedle = document.getElementById("spdNeedle");
+    const spdValue  = document.getElementById("spdValue");
+
+    const gearBox   = document.getElementById("gearBox");
+    const gearValue = document.getElementById("gearValue");
+    const gearHint  = document.getElementById("gearHint");
+
+    const fuelValue       = document.getElementById("fuelValue");
+    const fuelBar         = document.getElementById("fuelBar");
+    const avgSpeedValue   = document.getElementById("avgSpeedValue");
+    const avgSpeedBar     = document.getElementById("avgSpeedBar");
+    const avgSamplesLabel = document.getElementById("avgSamplesLabel");
+    const maxSpeedValue   = document.getElementById("maxSpeedValue");
+    const maxSpeedBar     = document.getElementById("maxSpeedBar");
+    const levelValue      = document.getElementById("levelValue");
+    const levelBar        = document.getElementById("levelBar");
+    const levelBadge      = document.getElementById("levelBadge");
+    const coolantValue    = document.getElementById("coolantValue");
+    const coolantBar      = document.getElementById("coolantBar");
+    const coolantBadge    = document.getElementById("coolantBadge");
+    const loadValue       = document.getElementById("loadValue");
+    const loadBar         = document.getElementById("loadBar");
+
+    // =========================================================================
+    // GENERAZIONE TACCHE E SCALE DEI QUADRANTI SVG
+    // =========================================================================
+    function buildTicks(groupId, maxVal, majorStep, minorSteps, redStartVal = null) {
+      const group = document.getElementById(groupId);
+      const cx = 150, cy = 150;
+      const startDeg = 135;
+      const sweepDeg = 270;
+      const totalMinor = (maxVal / majorStep) * minorSteps;
+
+      for (let i = 0; i <= totalMinor; i++) {
+        const isMajor = i % minorSteps === 0;
+        const val = (i / totalMinor) * maxVal;
+        const angleDeg = startDeg + (i / totalMinor) * sweepDeg;
+        const rad = (angleDeg * Math.PI) / 180;
+
+        const rOuter = 104;
+        const rInner = isMajor ? 89 : 96;
+        const x1 = cx + rOuter * Math.cos(rad);
+        const y1 = cy + rOuter * Math.sin(rad);
+        const x2 = cx + rInner * Math.cos(rad);
+        const y2 = cy + rInner * Math.sin(rad);
+
+        const isRed = redStartVal !== null && val >= redStartVal;
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", x1.toFixed(1));
+        line.setAttribute("y1", y1.toFixed(1));
+        line.setAttribute("x2", x2.toFixed(1));
+        line.setAttribute("y2", y2.toFixed(1));
+        line.setAttribute("stroke", isRed ? "#f43f5e" : (isMajor ? "#cbd5e1" : "#475569"));
+        line.setAttribute("stroke-width", isMajor ? "2.6" : "1.4");
+        line.setAttribute("stroke-linecap", "round");
+        group.appendChild(line);
+
+        if (isMajor) {
+          const rText = 74;
+          const tx = cx + rText * Math.cos(rad);
+          const ty = cy + rText * Math.sin(rad);
+          const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          text.setAttribute("x", tx.toFixed(1));
+          text.setAttribute("y", (ty + 4).toFixed(1));
+          text.setAttribute("text-anchor", "middle");
+          text.setAttribute("fill", isRed ? "#fb7185" : "#94a3b8");
+          text.setAttribute("font-size", "12");
+          text.setAttribute("font-family", "JetBrains Mono, monospace");
+          text.setAttribute("font-weight", "700");
+          text.textContent = maxVal === MAX_RPM ? String(Math.round(val / 1000)) : String(Math.round(val));
+          group.appendChild(text);
+        }
+      }
+    }
+
+    buildTicks("rpmTicks", MAX_RPM, 1000, 4, 6500);
+    buildTicks("spdTicks", MAX_SPEED, 40, 4, null);
+
+    // =========================================================================
+    // FUNZIONI DI SUPPORTO UI
+    // =========================================================================
+    function showMessage(text, type = "info") {
+      messageBox.textContent = text;
+      messageBox.classList.remove("hidden", "border-rose-500/40", "bg-rose-500/10", "text-rose-200", "border-cyan-500/40", "bg-cyan-500/10", "text-cyan-200");
+      if (type === "error") {
+        messageBox.classList.add("border-rose-500/40", "bg-rose-500/10", "text-rose-200");
+      } else {
+        messageBox.classList.add("border-cyan-500/40", "bg-cyan-500/10", "text-cyan-200");
+      }
+    }
+
+    function hideMessage() {
+      messageBox.classList.add("hidden");
+    }
+
+    function setStatus(state) {
+      statusBadge.className = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold";
+      if (state === "connected") {
+        statusBadge.classList.add("border-emerald-500/40", "bg-emerald-500/15", "text-emerald-300");
+        statusDot.className = "h-2 w-2 rounded-full bg-emerald-400 animate-pulse";
+        statusText.textContent = "Connesso BLE";
+      } else if (state === "demo") {
+        statusBadge.classList.add("border-amber-500/40", "bg-amber-500/15", "text-amber-300");
+        statusDot.className = "h-2 w-2 rounded-full bg-amber-400 animate-pulse";
+        statusText.textContent = "Modalità Demo";
+      } else {
+        statusBadge.classList.add("border-slate-700", "bg-slate-800/80", "text-slate-300");
+        statusDot.className = "h-2 w-2 rounded-full bg-slate-400";
+        statusText.textContent = "Disconnesso";
+      }
+    }
+
+    function setCoolantBadge(tempC) {
+      coolantBadge.className = "rounded-md px-2 py-0.5 font-mono text-[11px] font-bold";
+      if (tempC < 75) {
+        coolantBadge.classList.add("bg-sky-500/20", "text-sky-300");
+        coolantBadge.textContent = "FREDDO";
+      } else if (tempC <= 98) {
+        coolantBadge.classList.add("bg-emerald-500/20", "text-emerald-300");
+        coolantBadge.textContent = "NORMALE";
+      } else {
+        coolantBadge.classList.add("bg-rose-500/20", "text-rose-300");
+        coolantBadge.textContent = "CALDO";
+      }
+    }
+
+    // =========================================================================
+    // AGGIORNAMENTO INDICATORI IN TEMPO REALE
+    // =========================================================================
+    function updateRPM(val) {
+      latestRpm = val;
+      const clamped = Math.max(0, Math.min(MAX_RPM, val));
+      const ratio = clamped / MAX_RPM;
+      rpmArc.style.strokeDashoffset = (ARC_LENGTH * (1 - ratio)).toFixed(1);
+      rpmNeedle.style.transform = `rotate(${-135 + ratio * 270}deg)`;
+      rpmValue.textContent = Math.round(clamped).toString();
+
+      if (clamped >= 6500) {
+        rpmArc.classList.add("redline-pulse");
+        rpmValue.classList.add("text-rose-400");
+        rpmValue.classList.remove("text-white");
+      } else {
+        rpmArc.classList.remove("redline-pulse");
+        rpmValue.classList.remove("text-rose-400");
+        rpmValue.classList.add("text-white");
+      }
+
+      updateGear(latestSpeed, latestRpm);
+    }
+
+    function updateSpeed(val) {
+      latestSpeed = val;
+      const clamped = Math.max(0, Math.min(MAX_SPEED, val));
+      const ratio = clamped / MAX_SPEED;
+      spdArc.style.strokeDashoffset = (ARC_LENGTH * (1 - ratio)).toFixed(1);
+      spdNeedle.style.transform = `rotate(${-135 + ratio * 270}deg)`;
+      spdValue.textContent = Math.round(clamped).toString();
+
+      // Aggiorna velocità media progressiva della sessione
+      speedSum += clamped;
+      speedSamples += 1;
+      const avg = speedSum / speedSamples;
+      avgSpeedValue.textContent = avg.toFixed(1);
+      avgSpeedBar.style.width = `${Math.min(100, (avg / MAX_SPEED) * 100).toFixed(1)}%`;
+      avgSamplesLabel.textContent = `${speedSamples} campioni`;
+
+      // Aggiorna automaticamente la velocità massima raggiunta
+      if (maxSpeedReached === null || clamped > maxSpeedReached) {
+        maxSpeedReached = clamped;
+      }
+      maxSpeedValue.textContent = Math.round(maxSpeedReached).toString();
+      maxSpeedBar.style.width = `${Math.min(100, (maxSpeedReached / MAX_SPEED) * 100).toFixed(1)}%`;
+
+      updateGear(latestSpeed, latestRpm);
+    }
+
+    function updateGear(speedKmh, rpm) {
+      let gear = "N";
+      let hint = "Folle / Minimo";
+
+      if (speedKmh >= 3 && rpm >= 600) {
+        const ratio = (speedKmh / rpm) * 1000;
+        if (ratio < 10.5) gear = "1";
+        else if (ratio < 16.5) gear = "2";
+        else if (ratio < 23.0) gear = "3";
+        else if (ratio < 30.0) gear = "4";
+        else if (ratio < 38.0) gear = "5";
+        else gear = "6";
+        hint = `Rapporto: ${ratio.toFixed(1)} km/h·1k`;
+      }
+
+      gearValue.textContent = gear;
+      gearHint.textContent = hint;
+
+      if (gear === "N") {
+        gearBox.classList.remove("border-emerald-400/60", "border-rose-500/70");
+        gearBox.classList.add("border-cyan-400/50");
+        gearValue.className = "font-mono text-7xl font-extrabold leading-none text-cyan-300 sm:text-8xl";
+      } else if (rpm >= 6500) {
+        gearBox.classList.remove("border-cyan-400/50", "border-emerald-400/60");
+        gearBox.classList.add("border-rose-500/70");
+        gearValue.className = "font-mono text-7xl font-extrabold leading-none text-rose-400 sm:text-8xl";
+      } else {
+        gearBox.classList.remove("border-cyan-400/50", "border-rose-500/70");
+        gearBox.classList.add("border-emerald-400/60");
+        gearValue.className = "font-mono text-7xl font-extrabold leading-none text-emerald-300 sm:text-8xl";
+      }
+    }
+
+    function updateFuelConsumption(lPer100km) {
+      if (lPer100km === null || !Number.isFinite(lPer100km)) {
+        fuelValue.textContent = "--";
+        fuelBar.style.width = "0%";
+        return;
+      }
+      const clamped = Math.max(0, Math.min(30, lPer100km));
+      fuelValue.textContent = clamped.toFixed(1);
+      fuelBar.style.width = `${Math.min(100, (clamped / 20) * 100).toFixed(1)}%`;
+    }
+
+    function updateLevel(pct) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      levelValue.textContent = Math.round(clamped).toString();
+      levelBar.style.width = `${clamped.toFixed(1)}%`;
+
+      levelBadge.className = "rounded-md px-2 py-0.5 font-mono text-[11px] font-bold";
+      if (clamped <= 15) {
+        levelBadge.classList.add("bg-rose-500/20", "text-rose-300");
+        levelBadge.textContent = "RISERVA";
+      } else {
+        levelBadge.classList.add("bg-sky-500/15", "text-sky-300");
+        levelBadge.textContent = `${Math.round(clamped)}%`;
+      }
+    }
+
+    function updateCoolant(tempC) {
+      coolantValue.textContent = Math.round(tempC).toString();
+      const pct = Math.max(0, Math.min(100, ((tempC + 20) / 145) * 100));
+      coolantBar.style.width = `${pct.toFixed(1)}%`;
+      setCoolantBadge(tempC);
+    }
+
+    function updateLoad(loadPct) {
+      const clamped = Math.max(0, Math.min(100, loadPct));
+      loadValue.textContent = Math.round(clamped).toString();
+      loadBar.style.width = `${clamped.toFixed(1)}%`;
+    }
+
+    function resetSessionMetrics() {
+      latestRpm = 0;
+      latestSpeed = 0;
+      speedSum = 0;
+      speedSamples = 0;
+      maxSpeedReached = null;
+
+      rpmArc.style.strokeDashoffset = ARC_LENGTH.toString();
+      rpmNeedle.style.transform = "rotate(-135deg)";
+      rpmValue.textContent = "0";
+
+      spdArc.style.strokeDashoffset = ARC_LENGTH.toString();
+      spdNeedle.style.transform = "rotate(-135deg)";
+      spdValue.textContent = "0";
+
+      avgSpeedValue.textContent = "--";
+      avgSpeedBar.style.width = "0%";
+      avgSamplesLabel.textContent = "0 campioni";
+
+      maxSpeedValue.textContent = "--";
+      maxSpeedBar.style.width = "0%";
+
+      fuelValue.textContent = "--";
+      fuelBar.style.width = "0%";
+
+      levelValue.textContent = "--";
+      levelBar.style.width = "0%";
+      levelBadge.className = "rounded-md bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-300";
+      levelBadge.textContent = "%";
+
+      coolantValue.textContent = "--";
+      coolantBar.style.width = "0%";
+      coolantBadge.className = "rounded-md bg-slate-700/60 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-300";
+      coolantBadge.textContent = "--";
+
+      loadValue.textContent = "--";
+      loadBar.style.width = "0%";
+
+      updateGear(0, 0);
+    }
+
+    // =========================================================================
+    // PARSING RISPOSTE OBD-II ELM327
+    // =========================================================================
+    function parseObdResponse(raw) {
+      const clean = raw.replace(/[\s\r\n>]/g, "").toUpperCase();
+      if (!clean) return;
+
+      // 010C -> RPM: ((256*A)+B)/4
+      const idxRpm = clean.indexOf("410C");
+      if (idxRpm !== -1 && clean.length >= idxRpm + 8) {
+        const a = parseInt(clean.slice(idxRpm + 4, idxRpm + 6), 16);
+        const b = parseInt(clean.slice(idxRpm + 6, idxRpm + 8), 16);
+        if (!Number.isNaN(a) && !Number.isNaN(b)) {
+          updateRPM(((256 * a) + b) / 4);
+        }
+      }
+
+      // 010D -> Velocità (km/h): A
+      const idxSpd = clean.indexOf("410D");
+      if (idxSpd !== -1 && clean.length >= idxSpd + 6) {
+        const s = parseInt(clean.slice(idxSpd + 4, idxSpd + 6), 16);
+        if (!Number.isNaN(s)) {
+          updateSpeed(s);
+        }
+      }
+
+      // 0105 -> Temperatura liquido refrigerante (°C): A - 40
+      const idxCool = clean.indexOf("4105");
+      if (idxCool !== -1 && clean.length >= idxCool + 6) {
+        const c = parseInt(clean.slice(idxCool + 4, idxCool + 6), 16);
+        if (!Number.isNaN(c)) {
+          updateCoolant(c - 40);
+        }
+      }
+
+      // 0104 -> Carico motore (%): (A * 100) / 255
+      const idxLoad = clean.indexOf("4104");
+      if (idxLoad !== -1 && clean.length >= idxLoad + 6) {
+        const l = parseInt(clean.slice(idxLoad + 4, idxLoad + 6), 16);
+        if (!Number.isNaN(l)) {
+          updateLoad((l * 100) / 255);
+        }
+      }
+
+      // 012F -> Livello (%): (A * 100) / 255
+      const idxLvl = clean.indexOf("412F");
+      if (idxLvl !== -1 && clean.length >= idxLvl + 6) {
+        const lvl = parseInt(clean.slice(idxLvl + 4, idxLvl + 6), 16);
+        if (!Number.isNaN(lvl)) {
+          updateLevel((lvl * 100) / 255);
+        }
+      }
+
+      // 0110 -> Flusso aria MAF (g/s) -> stima consumo istantaneo L/100 km
+      const idxMaf = clean.indexOf("4110");
+      if (idxMaf !== -1 && clean.length >= idxMaf + 8) {
+        const a = parseInt(clean.slice(idxMaf + 4, idxMaf + 6), 16);
+        const b = parseInt(clean.slice(idxMaf + 6, idxMaf + 8), 16);
+        if (!Number.isNaN(a) && !Number.isNaN(b)) {
+          const maf = ((256 * a) + b) / 100;
+          const litersPerHour = (maf * 3600) / (14.7 * 745);
+          if (latestSpeed > 3) {
+            updateFuelConsumption((litersPerHour / latestSpeed) * 100);
+          } else {
+            updateFuelConsumption(null);
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // CONNESSIONE WEB BLUETOOTH API (UUID fff1 / fff2)
+    // =========================================================================
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder("utf-8");
+
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function onNotify(event) {
+      const chunk = decoder.decode(event.target.value);
+      rxBuffer += chunk;
+      if (chunk.includes(">")) {
+        const cleaned = rxBuffer.replace(/>/g, "").trim();
+        if (cleaned) {
+          parseObdResponse(cleaned);
+        }
+        rxBuffer = "";
+      }
+    }
+
+    async function sendCommand(cmd, waitMs = 200) {
+      if (!writeChar || !isConnected) return;
+      try {
+        const payload = encoder.encode(cmd + "\r");
+        if (writeChar.properties.writeWithoutResponse) {
+          await writeChar.writeValueWithoutResponse(payload);
+        } else {
+          await writeChar.writeValue(payload);
+        }
+      } catch (err) {
+        showMessage(`Errore invio comando ${cmd}: ${err.message}`, "error");
+      }
+      await sleep(waitMs);
+    }
+
+    async function pollLoop() {
+      while (isConnected && isPolling) {
+        await sendCommand("010C", 180); // RPM
+        await sendCommand("010D", 180); // Velocità
+        await sendCommand("0110", 180); // MAF -> L/100 km
+        await sendCommand("012F", 180); // Livello (%)
+        await sendCommand("0105", 180); // Temp. liquido refrigerante
+        await sendCommand("0104", 180); // Carico motore
+      }
+    }
+
+    async function connectBLE() {
+      hideMessage();
+      stopDemo();
+
+      if (!navigator.bluetooth) {
+        showMessage("Web Bluetooth API non supportata da questo browser. Usa Google Chrome o Microsoft Edge.", "error");
+        return;
+      }
+
+      try {
+        bleDevice = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [SERVICE_UUID],
+        });
+
+        bleDevice.addEventListener("gattserverdisconnected", onDisconnected);
+
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        writeChar = await service.getCharacteristic(WRITE_UUID);
+        notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+
+        await notifyChar.startNotifications();
+        notifyChar.addEventListener("characteristicvaluechanged", onNotify);
+
+        isConnected = true;
+        isPolling = true;
+        btnConnect.disabled = true;
+        btnDisconnect.disabled = false;
+
+        resetSessionMetrics();
+        setStatus("connected");
+        deviceInfo.textContent = bleDevice.name || "Dispositivo BLE";
+
+        await sendCommand("ATZ", 1100);
+        await sendCommand("ATE0", 400);
+        await sendCommand("ATSP0", 500);
+
+        pollLoop();
+      } catch (err) {
+        showMessage(`Connessione BLE non riuscita: ${err.message}`, "error");
+        onDisconnected();
+      }
+    }
+
+    function disconnectBLE() {
+      isPolling = false;
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+      } else {
+        onDisconnected();
+      }
+    }
+
+    function onDisconnected() {
+      isConnected = false;
+      isPolling = false;
+      writeChar = null;
+      notifyChar = null;
+      btnConnect.disabled = false;
+      btnDisconnect.disabled = true;
+      if (!demoInterval) {
+        setStatus("disconnected");
+        deviceInfo.textContent = "Qualsiasi dispositivo BLE";
+      }
+    }
+
+    // =========================================================================
+    // MODALITÀ DEMO / SIMULAZIONE REALISTICA
+    // =========================================================================
+    function startDemo() {
+      hideMessage();
+      if (isConnected) disconnectBLE();
+
+      demoTime = 0;
+      resetSessionMetrics();
+      setStatus("demo");
+      deviceInfo.textContent = "Simulazione Demo";
+      btnDemoText.textContent = "Ferma Demo";
+      btnDemo.classList.replace("bg-amber-500/10", "bg-amber-500/25");
+
+      demoInterval = setInterval(() => {
+        demoTime += 0.14;
+        const wave = (Math.sin(demoTime * 0.42 - Math.PI / 2) + 1) / 2;
+        const speed = wave < 0.04 ? 0 : wave * 192;
+
+        let rpm = 820;
+        if (speed >= 3) {
+          const band = speed < 32 ? speed / 32
+                     : speed < 62 ? (speed - 24) / 38
+                     : speed < 96 ? (speed - 52) / 44
+                     : speed < 130 ? (speed - 84) / 46
+                     : speed < 164 ? (speed - 116) / 48
+                     : (speed - 140) / 60;
+          rpm = Math.min(7400, 1750 + band * 4800 + Math.sin(demoTime * 2.2) * 135);
+        } else {
+          rpm = 820 + Math.sin(demoTime * 3.1) * 25;
+        }
+
+        const coolant = 85 + Math.sin(demoTime * 0.18) * 5 + wave * 7;
+        const level = Math.max(12, 78 - demoTime * 0.35 + Math.sin(demoTime * 0.2) * 1.5);
+        const load = speed < 3 ? 16 : 22 + wave * 64 + Math.sin(demoTime * 2.4) * 7;
+        const fuel = speed < 3 ? null : 4.4 + (load / 100) * 12.0 + Math.sin(demoTime * 1.7) * 0.45;
+
+        updateRPM(rpm);
+        updateSpeed(speed);
+        updateCoolant(coolant);
+        updateLevel(level);
+        updateLoad(load);
+        updateFuelConsumption(fuel);
+      }, 140);
+    }
+
+    function stopDemo() {
+      if (demoInterval) {
+        clearInterval(demoInterval);
+        demoInterval = null;
+        btnDemoText.textContent = "Avvia Demo";
+        btnDemo.classList.replace("bg-amber-500/25", "bg-amber-500/10");
+        if (!isConnected) {
+          setStatus("disconnected");
+          deviceInfo.textContent = "Qualsiasi dispositivo BLE";
+          resetSessionMetrics();
+        }
+      }
+    }
+
+    // =========================================================================
+    // COLLEGAMENTO EVENTI PULSANTI
+    // =========================================================================
+    btnDemo.addEventListener("click", () => {
+      if (demoInterval) stopDemo();
+      else startDemo();
+    });
+
+    btnConnect.addEventListener("click", connectBLE);
+    btnDisconnect.addEventListener("click", disconnectBLE);
+  </script>
+</body>
+</html>
